@@ -38,6 +38,7 @@ wss.on('connection',ws=>{
         room.phase='playing';room.turn=0;room.scores=[0,0];room.fills=[0,0];room.winner=null;room.cursor=0;room.boardSize=Math.max(1,Math.min(300,Number(msg.boardSize)||80));room.target=Number(msg.target);broadcast(room);
       }
       if(msg.type==='target' && room.phase==='playing'){room.target=Number(msg.target);room.cursor=0;broadcast(room);}
+      if(msg.type==='correct' && room.phase==='playing' && Number(msg.index)===room.cursor){room.scores[room.turn]++;room.turn=1-room.turn;room.cursor=0;broadcast(room);}
       if(msg.type==='restart'){room.phase='lobby';room.fills=[0,0];room.scores=[0,0];room.winner=null;broadcast(room);}
       return;
     }

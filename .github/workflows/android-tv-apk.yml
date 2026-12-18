@@ -32,6 +32,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Build React app
+        env:
+          VITE_WS_URL: ${{ vars.VITE_WS_URL }}
+          VITE_PUBLIC_URL: ${{ vars.VITE_PUBLIC_URL }}
         run: npm run build
       - name: Generate Android project
         run: npx cap add android

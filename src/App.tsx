@@ -12,6 +12,27 @@ type Room={code:string,players:[Player,Player],phase:string,turn:number,scores:[
 const counts={easy:40,medium:80,hard:150,extreme:240};
 const endpoint=(import.meta.env.VITE_WS_URL as string|undefined)||((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
 const send=(ws:WebSocket|null,data:object)=>{if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify(data));};
+
+// Find the nearest item in the requested visual direction, not array order.
+// Prefer close alignment with the current row/column, then physical distance.
+function adjacentIndex(board:ReturnType<typeof makeBoard>, current:number, direction:'up'|'down'|'left'|'right'){
+ const from=board[current];if(!from)return current;
+ const cx=from.x+from.w/2,cy=from.y+from.h/2;
+ const horizontal=direction==='left'||direction==='right';
+ const sign=direction==='right'||direction==='down'?1:-1;
+ let best=current,score=Infinity;
+ board.forEach((item,i)=>{
+  if(i===current)return;
+  const dx=item.x+item.w/2-cx,dy=item.y+item.h/2-cy;
+  const forward=(horizontal?dx:dy)*sign;
+  if(forward<=0.001)return;
+  const cross=Math.abs(horizontal?dy:dx);
+  const distance=Math.hypot(dx,dy);
+  const candidate=forward+cross*2.8+distance*.12;
+  if(candidate<score){score=candidate;best=i;}
+ });
+ return best;
+}
 function Tube({value,index}:{value:number,index:number}){return <div className="tube-wrap"><div className="tube"><div className="liquid" style={{height:(value/100)+'%'}}/><span>{Math.min(100,Math.round(value/3))}%</span></div><small>TUBE {index+1}</small></div>;}
 function PhoneController(){
  const params=new URLSearchParams(location.search);const code=params.get('room')||'';
@@ -20,7 +41,7 @@ function PhoneController(){
  const connect=()=>{setError('');const ws=new WebSocket(endpoint);socket.current=ws;ws.onopen=()=>{setConnected(true);send(ws,{type:'join',code,name});};ws.onmessage=e=>{const msg=JSON.parse(e.data);if(msg.type==='joined')setSlot(msg.slot);if(msg.type==='state')setRoom(msg);if(msg.type==='error')setError(msg.message);};ws.onerror=()=>setError('Cannot connect to the game server.');ws.onclose=()=>setConnected(false);};
  useEffect(()=>()=>socket.current?.close(),[]);
  const searching=room?.turn===slot,playing=room?.phase==='playing',winner=room?.winner;
- return <div className="phone"><div className="phone-logo">SPOT <span>RUSH!</span></div>{slot<0?<div className="phone-card"><h2>JOIN THE GAME</h2><p>Room: <b>{code||'Missing code'}</b></p><input maxLength={18} placeholder="Your player name" value={name} onChange={e=>setName(e.target.value)}/><button className="start" disabled={!code||!name.trim()} onClick={connect}>JOIN GAME</button>{error&&<p className="error">{error}</p>}</div>:<><div className="phone-status">PLAYER {slot+1} · {room?.players[slot]?.name||name} {connected?'●':'○'}</div>{!playing&&winner===null?<div className="phone-card"><h2>YOU'RE CONNECTED!</h2><p>Waiting for the TV to start the match.</p><p>{room?.players.filter(Boolean).length||1} / 2 players connected</p></div>:winner!==null&&winner!==undefined?<div className="phone-card"><Trophy size={64}/><h2>{winner===slot?'YOU WIN!':'GAME OVER'}</h2><p>Wait for the next match on the TV.</p></div>:searching?<div className="phone-card controls"><h2>🔎 FIND THE NUMBER!</h2><p>Use the arrows to move the highlight on the TV, then SELECT.</p><div className="dpad"><button className="up" onClick={()=>send(socket.current,{type:'move',step:-10})}><ChevronUp/></button><button className="left" onClick={()=>send(socket.current,{type:'move',step:-1})}><ChevronLeft/></button><button className="right" onClick={()=>send(socket.current,{type:'move',step:1})}><ChevronRight/></button><button className="down" onClick={()=>send(socket.current,{type:'move',step:10})}><ChevronDown/></button></div><button className="select-btn" onClick={()=>send(socket.current,{type:'select'})}><Check/> SELECT</button></div>:<div className="phone-card filler"><h2>⚡ FILL THE TUBES!</h2><p>Tap as fast as you can before the other player finds the number!</p><div className="tubes">{[0,1,2].map((i)=><Tube key={i} index={i} value={Math.max(0,Math.min(100,(room?.fills[slot]||0)-i*100))}/>)}</div><button className="fill-btn" onClick={()=>send(socket.current,{type:'fill'})}>FILL!</button><p className="fill-count">{room?.fills[slot]||0} / 300</p></div>}</>}</div>;
+ return <div className="phone"><div className="phone-logo">SPOT <span>RUSH!</span></div>{slot<0?<div className="phone-card"><h2>JOIN THE GAME</h2><p>Room: <b>{code||'Missing code'}</b></p><input maxLength={18} placeholder="Your player name" value={name} onChange={e=>setName(e.target.value)}/><button className="start" disabled={!code||!name.trim()} onClick={connect}>JOIN GAME</button>{error&&<p className="error">{error}</p>}</div>:<><div className="phone-status">PLAYER {slot+1} · {room?.players[slot]?.name||name} {connected?'●':'○'}</div>{!playing&&winner===null?<div className="phone-card"><h2>YOU'RE CONNECTED!</h2><p>Waiting for the TV to start the match.</p><p>{room?.players.filter(Boolean).length||1} / 2 players connected</p></div>:winner!==null&&winner!==undefined?<div className="phone-card"><Trophy size={64}/><h2>{winner===slot?'YOU WIN!':'GAME OVER'}</h2><p>Wait for the next match on the TV.</p></div>:searching?<div className="phone-card controls"><h2>🔎 FIND THE NUMBER!</h2><p>Use the arrows to move the highlight on the TV, then SELECT.</p><div className="dpad"><button className="up" onClick={()=>send(socket.current,{type:'move',direction:'up'})}><ChevronUp/></button><button className="left" onClick={()=>send(socket.current,{type:'move',direction:'left'})}><ChevronLeft/></button><button className="right" onClick={()=>send(socket.current,{type:'move',direction:'right'})}><ChevronRight/></button><button className="down" onClick={()=>send(socket.current,{type:'move',direction:'down'})}><ChevronDown/></button></div><button className="select-btn" onClick={()=>send(socket.current,{type:'select'})}><Check/> SELECT</button></div>:<div className="phone-card filler"><h2>⚡ FILL THE TUBES!</h2><p>Tap as fast as you can before the other player finds the number!</p><div className="tubes">{[0,1,2].map((i)=><Tube key={i} index={i} value={Math.max(0,Math.min(100,(room?.fills[slot]||0)-i*100))}/>)}</div><button className="fill-btn" onClick={()=>send(socket.current,{type:'fill'})}>FILL!</button><p className="fill-count">{room?.fills[slot]||0} / 300</p></div>}</>}</div>;
 }
 export default function App(){
  const [view,setView]=useState<'choose'|'pair'|'setup'|'game'>('choose');
@@ -53,7 +74,7 @@ export default function App(){
   sock.onopen=()=>send(sock,{type:'create'});
   sock.onmessage=e=>{const m=JSON.parse(e.data);
    if(m.type==='state'){setRoom(m);setNames([m.players[0]?.name||'PLAYER 1',m.players[1]?.name||'PLAYER 2']);if(m.phase==='finished')setView('game');}
-   if(m.type==='move'){setSelected(m.index);}
+   if(m.type==='move'){const s=state.current;const next=adjacentIndex(s.board,s.selected,m.direction);state.current.selected=next;setSelected(next);sendTV({type:'cursor',index:next});}
    if(m.type==='select'){const s=state.current;selectItem(s.board[m.index]?.id??-1,m.slot);}
    if(m.type==='error')setError(m.message);
   };
@@ -63,7 +84,7 @@ export default function App(){
  function start(){setRound(v=>v+1);setFound([]);setScores([0,0]);setActive(0);setSelected(0);setView('game');if(controller==='phone')sendTV({type:'start',boardSize:counts[difficulty],target:0});}
  function newBoard(){setRound(v=>v+1);setFound([]);setSelected(0);if(controller==='phone')sendTV({type:'target',target:0});else{setScores([0,0]);setActive(0);}}
  useEffect(()=>{if(controller==='phone'&&view==='game'&&room?.phase==='playing'){sendTV({type:'target',target:target?.id??0});}},[round,view,controller]); // Initial target after board generation.
- useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(state.current.view!=='game'||state.current.controller!=='remote')return;const k=e.key;const step:{[key:string]:number}={ArrowUp:-10,ArrowDown:10,ArrowLeft:-1,ArrowRight:1};if(k in step){e.preventDefault();setSelected(v=>Math.max(0,Math.min(state.current.board.length-1,v+step[k])));}else if(k==='Enter'||k===' '){e.preventDefault();selectItem(state.current.board[state.current.selected]?.id??-1);}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
+ useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(state.current.view!=='game'||state.current.controller!=='remote')return;const k=e.key;const directions:{[key:string]:'up'|'down'|'left'|'right'}={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};if(k in directions){e.preventDefault();setSelected(v=>{const next=adjacentIndex(state.current.board,v,directions[k]);state.current.selected=next;return next;});}else if(k==='Enter'||k===' '){e.preventDefault();selectItem(state.current.board[state.current.selected]?.id??-1);}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
  useEffect(()=>()=>ws.current?.close(),[]);
  if(new URLSearchParams(location.search).has('room'))return <PhoneController/>;
  const paired=room?.players.every(p=>p?.connected)??false;

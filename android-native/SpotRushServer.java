@@ -72,7 +72,7 @@ public class SpotRushServer extends NanoWSD {
                 sockets.remove(this);
                 if (this == tv) {
                     tv = null;
-                    for (int i=0;i<2;i++) { sendTo(players[i],new JSONObject().put("type","error").put("message","TV disconnected"));players[i]=null;names[i]=null; }
+                    for (int i=0;i<2;i++) { try { sendTo(players[i],new JSONObject().put("type","error").put("message","TV disconnected")); } catch (Exception ignored) {} players[i]=null;names[i]=null; }
                     phase="lobby";
                 } else if (slot>=0 && players[slot]==this) {
                     players[slot]=null; broadcast();

@@ -39,7 +39,7 @@ React + TypeScript + Vite UI, PixiJS renderer for advanced boards, WebSocket roo
 
 The game now has a controller-mode selector, TV pairing lobby, QR code, phone D-pad/Select controls, and a three-tube tapping race. The TV validates found targets, freezes the filling player, and switches roles. The first player to reach 300 taps (100 per tube) wins.
 
-**A reachable public WebSocket server is required for real phones.** The game does not yet include a deployed server, and the Android APK cannot connect to a server at its own local hostname. To configure the system:
+**Android TV APK now includes a local HTTP/WebSocket server.** The game does not yet include a deployed server, and the Android APK cannot connect to a server at its own local hostname. To configure the system:
 
 1. Deploy `server/index.mjs` as a persistent Node.js service, with `npm install` and `npm run server`. The server listens on `PORT` and provides `/health`.
 2. Host the React front end on a public HTTPS URL, and set `VITE_PUBLIC_URL=https://your-frontend.example` so the QR code uses a phone-accessible URL rather than the APK's `capacitor://localhost`.
@@ -52,3 +52,11 @@ Without these environment variables and a deployed server, the new QR pairing fl
 
 The current WebSocket server is a prototype intended for private test sessions. Before public release it needs room expiry, authentication, rate limiting, reconnect tokens and server-side authoritative board verification. The TV currently confirms successful finds.
 
+
+## Local Wi-Fi multiplayer (Android TV)
+
+The Android APK starts a built-in HTTP/WebSocket server on port **8765** when **Phone Controllers** is selected. The TV discovers its LAN IPv4 address, generates a QR link such as `http://192.168.0.249:8765/?room=ABC123`, and serves the same React app to phones. No cloud hosting or external internet is required. Both phones must be on the same Wi-Fi and the network must permit device-to-device connections (no guest isolation). Android cleartext HTTP is enabled for this local service.
+
+The standalone Node server and `VITE_WS_URL` remain optional for browser-based development. The Android TV build uses the native server by default. The new Android code lives in `android-native/` and is injected by GitHub Actions after Capacitor generates the Android project.
+
+**Note:** The local multiplayer APK must pass GitHub Actions and be tested on actual TV hardware before treating this as production-ready.

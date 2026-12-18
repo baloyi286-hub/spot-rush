@@ -48,6 +48,27 @@ jobs:
           manifest = manifest.replace('<category android:name="android.intent.category.LAUNCHER" />', '<category android:name="android.intent.category.LAUNCHER" />\n                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />')
           path.write_text(manifest)
           PY
+      - name: Install embedded local Wi-Fi server
+        run: |
+          mkdir -p android/app/src/main/java/com/spotrush/tv
+          cp android-native/*.java android/app/src/main/java/com/spotrush/tv/
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path('android/app/build.gradle')
+          content = gradle.read_text()
+          content += """
+          
+          dependencies {
+              implementation 'org.nanohttpd:nanohttpd-websocket:2.3.1'
+          }
+          """
+          gradle.write_text(content)
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          text = manifest.read_text()
+          text = text.replace('<application', '<uses-permission android:name="android.permission.INTERNET" />\\n    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />\\n    <application', 1)
+          text = text.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+          manifest.write_text(text)
+          PY
       - name: Build debug APK
         working-directory: android
         run: bash ./gradlew assembleDebug --no-daemon

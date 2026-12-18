@@ -34,3 +34,21 @@ React + TypeScript + Vite UI, PixiJS renderer for advanced boards, WebSocket roo
 3. Full original couples mode with ticking progress boxes.
 4. Licensed brand, character and celebrity content, richer object art, flags.
 5. TV remote navigation, Android TV packaging, audio and animations.
+
+## Two-controller mode (work in progress)
+
+The game now has a controller-mode selector, TV pairing lobby, QR code, phone D-pad/Select controls, and a three-tube tapping race. The TV validates found targets, freezes the filling player, and switches roles. The first player to reach 300 taps (100 per tube) wins.
+
+**A reachable public WebSocket server is required for real phones.** The game does not yet include a deployed server, and the Android APK cannot connect to a server at its own local hostname. To configure the system:
+
+1. Deploy `server/index.mjs` as a persistent Node.js service, with `npm install` and `npm run server`. The server listens on `PORT` and provides `/health`.
+2. Host the React front end on a public HTTPS URL, and set `VITE_PUBLIC_URL=https://your-frontend.example` so the QR code uses a phone-accessible URL rather than the APK's `capacitor://localhost`.
+3. Set `VITE_WS_URL=wss://your-websocket-service.example` for **both** the web frontend and the APK build. Vite injects these values at build time; update the GitHub Actions build environment or repository variables before generating the APK.
+4. Rebuild the APK, then scan the QR code from two phones.
+
+Without these environment variables and a deployed server, the new QR pairing flow will display a connection error. This is intentional rather than pretending to have working cross-device networking.
+
+### Security / deployment
+
+The current WebSocket server is a prototype intended for private test sessions. Before public release it needs room expiry, authentication, rate limiting, reconnect tokens and server-side authoritative board verification. The TV currently confirms successful finds.
+

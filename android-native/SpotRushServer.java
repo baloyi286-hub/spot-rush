@@ -141,7 +141,7 @@ public class SpotRushServer extends NanoWSD {
                 broadcast();
             } else if(type.equals("target") && phase.equals("playing")) {
                 target=msg.optInt("target");cursor=0;broadcast();
-            } else if(type.equals("correct") && phase.equals("playing") && msg.optInt("index",-1)==cursor) {
+            } else if(type.equals("cursor") && phase.equals("playing")) {\n                cursor=Math.max(0,Math.min(boardSize-1,msg.optInt("index",0)));\n            } else if(type.equals("correct") && phase.equals("playing") && msg.optInt("index",-1)==cursor) {
                 scores[turn]++;turn=1-turn;cursor=0;broadcast();
             } else if(type.equals("restart")) {
                 phase="lobby";winner=-1;for(int i=0;i<2;i++){fills[i]=0;scores[i]=0;}broadcast();

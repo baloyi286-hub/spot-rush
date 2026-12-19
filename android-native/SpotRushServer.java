@@ -161,9 +161,9 @@ public class SpotRushServer extends NanoWSD {
             broadcast();return;
         }
         if (type.equals("join")) {
-            if (tv==null || !code.equalsIgnoreCase(msg.optString("code"))) { sendTo(socket,new JSONObject().put("type","error").put("message","Room not found"));return; }
+            if (tv==null) { sendTo(socket,new JSONObject().put("type","error").put("message","Open Phone Controllers on the TV first"));return; }
             int index=-1;for(int i=0;i<2;i++)if(players[i]==null){index=i;break;}
-            if(index<0){sendTo(socket,new JSONObject().put("type","error").put("message","Room full"));return;}
+            if(index<0){sendTo(socket,new JSONObject().put("type","error").put("message","Two players are already connected"));return;}
             String name=msg.optString("name","PLAYER").trim();
             if(name.isEmpty())name="PLAYER "+(index+1);
             if(name.length()>18)name=name.substring(0,18);

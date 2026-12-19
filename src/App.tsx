@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Capacitor,registerPlugin} from '@capacitor/core';
-const localTV = registerPlugin<{start:()=>Promise<{ip:string,port:number,url:string}>}>('SpotRushLocal');
+const localTV = registerPlugin<{start:()=>Promise<{ip:string,port:number,wsPort:number,url:string}>}>('SpotRushLocal');
 import {QRCodeSVG} from 'qrcode.react';
 import {RefreshCw,Play,Trophy,Settings2,Users,Target,ArrowLeft,Smartphone,Gamepad2,ChevronUp,ChevronDown,ChevronLeft,ChevronRight,Check} from 'lucide-react';
 import {Category,makeBoard} from './board';
@@ -43,7 +43,7 @@ function PhoneController(){
   socket.current?.close();
   // The phone is already on the TV-hosted HTTP page. Always connect to that
   // exact host/port, never to a configured public or cloud WebSocket endpoint.
-  const ws=new WebSocket('ws://'+location.host+'/ws');
+  const localPort=(window as Window & {__SPOT_RUSH_WS_PORT__?:number}).__SPOT_RUSH_WS_PORT__;const ws=new WebSocket('ws://'+location.hostname+':'+(localPort||location.port)+'/');
   socket.current=ws;
   ws.onopen=()=>{setConnected(true);send(ws,{type:'join',name:name.trim()});};
   ws.onmessage=e=>{const msg=JSON.parse(e.data);if(msg.type==='joined')setSlot(msg.slot);if(msg.type==='state')setRoom(msg);if(msg.type==='error')setError(msg.message);};
@@ -78,7 +78,7 @@ export default function App(){
   setError('');setController('phone');setView('pair');ws.current?.close();
   let socketUrl=endpoint;
   if(Capacitor.isNativePlatform()){
-    try { const host=await localTV.start();setLocalUrl(host.url);socketUrl='ws://127.0.0.1:'+host.port+'/ws'; }
+    try { const host=await localTV.start();setLocalUrl(host.url);socketUrl='ws://127.0.0.1:'+host.wsPort+'/'; }
     catch(e){setError(String(e));return;}
   } else {setLocalUrl((import.meta.env.VITE_PUBLIC_URL as string|undefined)||location.origin);}
   const sock=new WebSocket(socketUrl);ws.current=sock;

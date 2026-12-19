@@ -18,6 +18,7 @@ public class SpotRushLocalPlugin extends Plugin {
             JSObject response = new JSObject();
             response.put("ip", ip);
             response.put("port", server.port());
+            response.put("wsPort", server.websocketPort());
             response.put("url", "http://" + ip + ":" + server.port());
             call.resolve(response);
         } catch (Exception e) { call.reject("Unable to start TV server: " + e.getMessage()); }

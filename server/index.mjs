@@ -25,7 +25,7 @@ wss.on('connection',ws=>{
       send(ws,{type:'created',code:room.code});broadcast(room);return;
     }
     if(msg.type==='join'){
-      const candidate=rooms.get(String(msg.code||'').toUpperCase());
+      const candidate=msg.code ? rooms.get(String(msg.code).toUpperCase()) : [...rooms.values()].find(r=>r.tv?.readyState===WebSocket.OPEN);
       if(!candidate){send(ws,{type:'error',message:'Room not found. Scan the QR code again.'});return;}
       const index=candidate.players.findIndex(p=>p===null || p.ws?.readyState!==WebSocket.OPEN);
       if(index<0){send(ws,{type:'error',message:'This room already has two players.'});return;}
@@ -38,16 +38,16 @@ wss.on('connection',ws=>{
         room.phase='playing';room.turn=0;room.scores=[0,0];room.fills=[0,0];room.winner=null;room.cursor=0;room.boardSize=Math.max(1,Math.min(300,Number(msg.boardSize)||80));room.target=Number(msg.target);broadcast(room);
       }
       if(msg.type==='target' && room.phase==='playing'){room.target=Number(msg.target);room.cursor=0;broadcast(room);}
-      if(msg.type==='cursor' && room.phase==='playing'){room.cursor=Math.max(0,Math.min(room.boardSize-1,Number(msg.index)||0));}\n      if(msg.type==='correct' && room.phase==='playing' && Number(msg.index)===room.cursor){room.scores[room.turn]++;room.turn=1-room.turn;room.cursor=0;broadcast(room);}
+      if(msg.type==='cursor' && room.phase==='playing'){room.cursor=Math.max(0,Math.min(room.boardSize-1,Number(msg.index)||0));}
+      if(msg.type==='correct' && room.phase==='playing' && Number(msg.index)===room.cursor){room.scores[room.turn]++;room.turn=1-room.turn;room.cursor=0;broadcast(room);}
       if(msg.type==='restart'){room.phase='lobby';room.fills=[0,0];room.scores=[0,0];room.winner=null;broadcast(room);}
       return;
     }
     if(room.phase!=='playing'||slot<0)return;
     const {searcher,filler}=role(room);
     if(msg.type==='move' && slot===searcher){
-      const step=Number(msg.step);if(![-1,1,-10,10].includes(step))return;
-      room.cursor=Math.max(0,Math.min(room.boardSize-1,room.cursor+step));
-      send(room.tv,{type:'move',slot,index:room.cursor});send(ws,{type:'cursor',index:room.cursor});
+      const direction=String(msg.direction);if(!['up','down','left','right'].includes(direction))return;
+      send(room.tv,{type:'move',slot,direction});
       return;
     }
     if(msg.type==='select' && slot===searcher){

@@ -59,7 +59,8 @@ jobs:
           content += """
           
           dependencies {
-              implementation 'org.nanohttpd:nanohttpd-websocket:2.3.1'
+              implementation 'org.nanohttpd:nanohttpd:2.3.1'
+              implementation 'org.java-websocket:Java-WebSocket:1.5.7'
           }
           """
           gradle.write_text(content)

@@ -11,10 +11,19 @@ import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.NetworkInterface;
 import java.util.Collections;
+import java.net.ServerSocket;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public class SpotRushServer extends NanoWSD {
     private final AssetManager assets;
+    private final int listenPort;
+    public int port() { return listenPort; }
+    private static int availablePort() throws java.io.IOException {
+        try (ServerSocket socket = new ServerSocket(0)) { return socket.getLocalPort(); }
+    }
     private final CopyOnWriteArrayList<PlayerSocket> sockets = new CopyOnWriteArrayList<>();
     private PlayerSocket tv;
     private final PlayerSocket[] players = new PlayerSocket[2];
@@ -27,20 +36,47 @@ public class SpotRushServer extends NanoWSD {
     private int turn = 0, cursor = 0, boardSize = 80, target = 0, winner = -1;
 
     public SpotRushServer(Context context) throws java.io.IOException {
-        super(8765);
+        this(context, availablePort());
+    }
+
+    private SpotRushServer(Context context, int port) throws java.io.IOException {
+        super(port);
+        listenPort = port;
         assets = context.getAssets();
+        // Fail early rather than show a QR code pointing at a broken page.
+        try (InputStream test = assets.open("public/index.html")) {
+            if (test.read() < 0) throw new java.io.IOException("Phone controller page is empty");
+        }
         start(NanoHTTPD.SOCKET_READ_TIMEOUT, false);
+        Log.i("SpotRush", "Local phone server listening on port " + port);
     }
 
     public static String localIp() {
         try {
-            for (NetworkInterface iface : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!iface.isUp() || iface.isLoopback()) continue;
-                for (java.net.InetAddress a : Collections.list(iface.getInetAddresses())) {
-                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) return a.getHostAddress();
+            List<NetworkInterface> interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
+            interfaces.sort(Comparator.comparingInt(iface -> {
+                if (iface.getName().equals("wlan0")) return 0;
+                if (iface.getName().equals("eth0")) return 1;
+                return 2;
+            }));
+            for (NetworkInterface iface : interfaces) {
+                String name = iface.getName().toLowerCase(java.util.Locale.ROOT);
+                // Wi-Fi Direct, hotspot, VPN and virtual interfaces aren't reachable
+                // by other phones on the TV's ordinary home Wi-Fi.
+                if (!iface.isUp() || iface.isLoopback() ||
+                    name.startsWith("p2p") || name.startsWith("ap") ||
+                    name.startsWith("tun") || name.startsWith("tap") ||
+                    name.startsWith("veth") || name.startsWith("docker")) continue;
+                for (java.net.InetAddress address : Collections.list(iface.getInetAddresses())) {
+                    if (address instanceof Inet4Address && address.isSiteLocalAddress() &&
+                        !address.isLoopbackAddress() &&
+                        !address.getHostAddress().startsWith("192.168.49.")) {
+                        Log.i("SpotRush", "Selected LAN address " + iface.getName() + ": " + address.getHostAddress());
+                        return address.getHostAddress();
+                    }
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { Log.e("SpotRush", "Could not resolve LAN IP", e); }
         return null;
     }
 
@@ -54,7 +90,8 @@ public class SpotRushServer extends NanoWSD {
             String type = path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":path.endsWith(".svg")?"image/svg+xml":path.endsWith(".png")?"image/png":path.endsWith(".ico")?"image/x-icon":"text/html";
             return NanoHTTPD.newChunkedResponse(Response.Status.OK,type,in);
         } catch (Exception e) {
-            return NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","Not found");
+            Log.e("SpotRush", "Phone HTTP asset missing: " + path, e);
+            return NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","Not found: " + path);
         }
     }
 

@@ -4,7 +4,10 @@ import android.content.Context;
 import android.content.res.AssetManager;
 import android.util.Log;
 import fi.iki.elonen.NanoHTTPD;
-import fi.iki.elonen.NanoWSD;
+import org.java_websocket.WebSocket;
+import org.java_websocket.handshake.ClientHandshake;
+import org.java_websocket.server.WebSocketServer;
+import java.net.InetSocketAddress;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.InputStream;
@@ -17,10 +20,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-public class SpotRushServer extends NanoWSD {
+public class SpotRushServer extends NanoHTTPD {
     private final AssetManager assets;
     private final int listenPort;
+    private final int wsPort;
+    private final WebSocketServer websocketServer;
     public int port() { return listenPort; }
+    public int websocketPort() { return wsPort; }
     private static int availablePort() throws java.io.IOException {
         try (ServerSocket socket = new ServerSocket(0)) { return socket.getLocalPort(); }
     }
@@ -42,13 +48,28 @@ public class SpotRushServer extends NanoWSD {
     private SpotRushServer(Context context, int port) throws java.io.IOException {
         super(port);
         listenPort = port;
+        wsPort = availablePort();
+        websocketServer = new WebSocketServer(new InetSocketAddress("0.0.0.0", wsPort)) {
+            @Override public void onOpen(WebSocket conn, ClientHandshake handshake) { sockets.add(new PlayerSocket(conn)); }
+            @Override public void onClose(WebSocket conn, int code, String reason, boolean remote) { disconnect(conn); }
+            @Override public void onMessage(WebSocket conn, String message) { receive(conn,message); }
+            @Override public void onError(WebSocket conn, Exception ex) { Log.e("SpotRush", "WebSocket error", ex); }
+            @Override public void onStart() { ready=true; Log.i("SpotRush", "WebSocket ready on " + wsPort); }
+        };
         assets = context.getAssets();
         // Fail early rather than show a QR code pointing at a broken page.
         try (InputStream test = assets.open("public/index.html")) {
             if (test.read() < 0) throw new java.io.IOException("Phone controller page is empty");
         }
         start(NanoHTTPD.SOCKET_READ_TIMEOUT, false);
-        Log.i("SpotRush", "Local phone server listening on port " + port);
+        websocketServer.start();
+        // Mzansi Trivia pattern: wait until WebSocket listener is really ready.
+        long deadline=System.currentTimeMillis()+5000;
+        while (!websocketServerReady() && System.currentTimeMillis()<deadline) {
+            try { Thread.sleep(50); } catch (InterruptedException ignored) {}
+        }
+        if (!websocketServerReady()) { stop(); throw new java.io.IOException("WebSocket listener failed to start"); }
+        Log.i("SpotRush", "Local phone server listening HTTP " + port + " WS " + wsPort);
     }
 
     public static String localIp() {
@@ -80,13 +101,24 @@ public class SpotRushServer extends NanoWSD {
         return null;
     }
 
-    @Override public Response serveHttp(IHTTPSession session) {
+    private volatile boolean ready=false;
+    private boolean websocketServerReady() { return ready; }
+    @Override public Response serve(IHTTPSession session) {
         String path = session.getUri();
-        if (path.equals("/health")) return NanoHTTPD.newFixedLengthResponse(Response.Status.OK,"application/json","{\"ok\":true}");
+        if (path.equals("/health")) return NanoHTTPD.newFixedLengthResponse(Response.Status.OK,"application/json","{\"ok\":true,\"websocket\":" + ready + ",\"wsPort\":" + wsPort + "}");
         if (path.equals("/") || path.isEmpty()) path = "/index.html";
         if (path.contains("..")) return NanoHTTPD.newFixedLengthResponse(Response.Status.FORBIDDEN,"text/plain","Forbidden");
         try {
             InputStream in = assets.open("public" + path);
+            if (path.equals("/index.html")) {
+                byte[] bytes=new byte[in.available()];
+                int total=0,read;
+                while(total<bytes.length && (read=in.read(bytes,total,bytes.length-total))>0)total+=read;
+                in.close();
+                String html=new String(bytes,0,total,java.nio.charset.StandardCharsets.UTF_8);
+                html=html.replace("</head>", "<script>window.__SPOT_RUSH_WS_PORT__=" + wsPort + ";</script></head>");
+                return NanoHTTPD.newFixedLengthResponse(Response.Status.OK,"text/html; charset=utf-8",html);
+            }
             String type = path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":path.endsWith(".svg")?"image/svg+xml":path.endsWith(".png")?"image/png":path.endsWith(".ico")?"image/x-icon":"text/html";
             return NanoHTTPD.newChunkedResponse(Response.Status.OK,type,in);
         } catch (Exception e) {
@@ -95,38 +127,44 @@ public class SpotRushServer extends NanoWSD {
         }
     }
 
-    @Override protected WebSocket openWebSocket(IHTTPSession handshake) {
-        return new PlayerSocket(handshake);
-    }
-
-    private class PlayerSocket extends WebSocket {
+    private class PlayerSocket {
+        final WebSocket connection;
         boolean isTV = false;
         int slot = -1;
-        PlayerSocket(IHTTPSession handshake) { super(handshake); }
-        @Override protected void onOpen() { sockets.add(this); }
-        @Override protected void onClose(WebSocketFrame.CloseCode code, String reason, boolean initiatedByRemote) {
-            synchronized (SpotRushServer.this) {
-                sockets.remove(this);
-                if (this == tv) {
-                    tv = null;
-                    for (int i=0;i<2;i++) { try { sendTo(players[i],new JSONObject().put("type","error").put("message","TV disconnected")); } catch (Exception ignored) {} players[i]=null;names[i]=null; }
-                    phase="lobby";
-                } else if (slot>=0 && players[slot]==this) {
-                    players[slot]=null; broadcast();
-                }
-            }
-        }
-        @Override protected void onMessage(WebSocketFrame message) {
-            try { handle(this,new JSONObject(message.getTextPayload())); }
-            catch (Exception e) { Log.w("SpotRush","Bad message",e); }
-        }
-        @Override protected void onPong(WebSocketFrame pong) {}
-        @Override protected void onException(java.io.IOException exception) { Log.w("SpotRush","Socket error",exception); }
+        PlayerSocket(WebSocket connection) { this.connection=connection; }
     }
 
-    private void sendTo(PlayerSocket socket, JSONObject data) {
-        if (socket==null) return;
-        try { socket.send(data.toString()); } catch (Exception ignored) {}
+    private PlayerSocket find(WebSocket conn) {
+        for(PlayerSocket p:sockets)if(p.connection==conn)return p;
+        return null;
+    }
+    private void receive(WebSocket conn,String message) {
+        try {
+            PlayerSocket player=find(conn);
+            if(player!=null)handle(player,new JSONObject(message));
+        } catch (Exception e) { Log.w("SpotRush","Bad message",e); }
+    }
+    private void disconnect(WebSocket conn) {
+        synchronized(this) {
+            PlayerSocket player=find(conn);
+            if(player==null)return;
+            sockets.remove(player);
+            if(player==tv) {
+                tv=null;
+                for(int i=0;i<2;i++) {
+                    try {sendTo(players[i],new JSONObject().put("type","error").put("message","TV disconnected"));} catch(Exception ignored){}
+                    players[i]=null;names[i]=null;
+                }
+                phase="lobby";
+            } else if(player.slot>=0 && players[player.slot]==player) {
+                players[player.slot]=null;
+                broadcast();
+            }
+        }
+    }
+    private void sendTo(PlayerSocket socket,JSONObject data) {
+        if(socket==null)return;
+        try {if(socket.connection.isOpen())socket.connection.send(data.toString());}catch(Exception ignored){}
     }
 
     private JSONObject state() throws Exception {

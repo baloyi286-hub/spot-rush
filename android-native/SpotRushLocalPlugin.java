@@ -17,8 +17,8 @@ public class SpotRushLocalPlugin extends Plugin {
             if (ip == null) { call.reject("Connect the TV to Wi-Fi to enable phone controllers."); return; }
             JSObject response = new JSObject();
             response.put("ip", ip);
-            response.put("port", 8765);
-            response.put("url", "http://" + ip + ":8765");
+            response.put("port", server.port());
+            response.put("url", "http://" + ip + ":" + server.port());
             call.resolve(response);
         } catch (Exception e) { call.reject("Unable to start TV server: " + e.getMessage()); }
     }

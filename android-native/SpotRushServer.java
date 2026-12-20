@@ -228,10 +228,11 @@ public class SpotRushServer extends NanoHTTPD {
         if(!phase.equals("playing") || socket.slot<0 || players[socket.slot]!=socket)return;
         int slot=socket.slot;
         if(type.equals("move") && slot==turn) {
-            int step=msg.optInt("step");if(step!=-1 && step!=1 && step!=-10 && step!=10)return;
-            cursor=Math.max(0,Math.min(boardSize-1,cursor+step));
-            sendTo(tv,new JSONObject().put("type","move").put("slot",slot).put("index",cursor));
-            sendTo(socket,new JSONObject().put("type","cursor").put("index",cursor));
+            String direction=msg.optString("direction");
+            if(!direction.equals("up")&&!direction.equals("down")&&!direction.equals("left")&&!direction.equals("right"))return;
+            // TV knows the scattered items' actual coordinates, so it chooses
+            // the closest visible item in the requested direction.
+            sendTo(tv,new JSONObject().put("type","move").put("slot",slot).put("direction",direction));
         } else if(type.equals("select") && slot==turn) {
             sendTo(tv,new JSONObject().put("type","select").put("slot",slot).put("index",cursor));
         } else if(type.equals("fill") && slot==1-turn) {

@@ -38,7 +38,7 @@ public class SpotRushServer extends NanoHTTPD {
     private final int[] scores = new int[2];
     private final long[] lastFill = new long[2];
     private String code = "";
-    private String phase = "lobby";
+    private String phase = "lobby", screen = "pair";
     private int turn = 0, cursor = 0, boardSize = 80, target = 0, winner = -1;
 
     public SpotRushServer(Context context) throws java.io.IOException {
@@ -174,7 +174,7 @@ public class SpotRushServer extends NanoHTTPD {
             else users.put(new JSONObject().put("name",names[i]).put("connected",true));
         }
         return new JSONObject().put("type","state").put("code",code).put("players",users)
-            .put("phase",phase).put("turn",turn).put("scores",new JSONArray(scores))
+            .put("screen",screen).put("phase",phase).put("turn",turn).put("scores",new JSONArray(scores))
             .put("fills",new JSONArray(fills)).put("target",target)
             .put("winner",winner<0?JSONObject.NULL:winner).put("cursor",cursor);
     }
@@ -209,7 +209,7 @@ public class SpotRushServer extends NanoHTTPD {
             sendTo(socket,new JSONObject().put("type","joined").put("slot",index));broadcast();return;
         }
         if (socket==tv) {
-            if(type.equals("start") && players[0]!=null && players[1]!=null) {
+            if(type.equals("screen")) { screen=msg.optString("screen"); broadcast(); } else if(type.equals("pause") && phase.equals("playing")) {phase="paused";broadcast();} else if(type.equals("resume") && phase.equals("paused")) {phase="playing";broadcast();} else if(type.equals("start") && players[0]!=null && players[1]!=null) {
                 phase="playing";turn=0;cursor=0;winner=-1;target=msg.optInt("target",0);
                 boardSize=Math.max(1,Math.min(300,msg.optInt("boardSize",80)));
                 for(int i=0;i<2;i++){fills[i]=0;scores[i]=0;lastFill[i]=0;}
@@ -225,7 +225,9 @@ public class SpotRushServer extends NanoHTTPD {
             }
             return;
         }
-        if(!phase.equals("playing") || socket.slot<0 || players[socket.slot]!=socket)return;
+        if(socket.slot<0 || players[socket.slot]!=socket)return;
+        if(type.equals("menu")) {sendTo(tv,new JSONObject().put("type","menu").put("action",msg.optString("action")).put("key",msg.optString("key")));return;}
+        if(!phase.equals("playing"))return;
         int slot=socket.slot;
         if(type.equals("move") && slot==turn) {
             String direction=msg.optString("direction");
